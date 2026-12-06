@@ -1,0 +1,12 @@
+name: Probe sources (temporary)
+on:
+  push:
+    branches: [probe-sources]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for u in https://cga.nic.in/ https://cga.nic.in/MonthlyReport/Published/10/2026-2027.aspx https://tradestat.commerce.gov.in/ https://tradestat.commerce.gov.in/meidb/ https://commerce.gov.in/ https://dea.gov.in https://data.gov.in https://api.data.gov.in/lists?format=json https://eaindustry.nic.in https://www.cbic.gov.in https://gst.gov.in https://data.rbi.org.in/DBIE/ https://www.dgciskol.gov.in https://ftp.mospi.gov.in ; do
+            printf "%-70s " "$u"; curl -s -o /dev/null -m 20 -L -A "Mozilla/5.0" -w "%{http_code} %{size_download}\n" "$u" || echo fail; done
+          curl -s -m 30 -A "Mozilla/5.0" https://cga.nic.in/ | sed 's/<[^>]*>/ /g' | tr -s ' \n' | grep -io "monthly account[^.]\{0,120\}" | head -5
