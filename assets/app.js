@@ -9,7 +9,7 @@
   const PAGE = document.body.dataset.page || 'home';
   const NAV = [
     ['GDP', 'gdp/'], ['Labour', 'labour/'], ['Inflation', 'inflation/'],
-    ['Financial', 'financial/'], ['Activity', 'activity/'], ['Sources', 'sources/'],
+    ['Financial', 'financial/'], ['External', 'external/'], ['Activity', 'activity/'], ['Sources', 'sources/'],
   ];
   const C = {
     blue: '#4472C4', orange: '#E07B2A', green: '#5F9E3B', red: '#B3261E', gray: '#8C8C8C',
@@ -288,6 +288,10 @@
     const fxL = lastOf(fx);
     const yStart = fxL ? fx.filter((d) => d[0] < `${fxL[0].slice(0, 4)}-01-01`).pop() : null;
     const fxYtd = fxL && yStart ? (fxL[1] / yStart[1] - 1) * 100 : null;
+    const ext = S.external || {}; const bank = S.banking || {};
+    const resL = lastOf(ext.reserves); const resP = (ext.reserves || []).length > 1 ? ext.reserves[ext.reserves.length - 2] : null;
+    const resWk = resL && resP ? resL[1] - resP[1] : null;
+    const caL = lastOf(ext.bop); const svL = lastOf(ext.services); const bkL = lastOf(bank.banks);
 
     const tile = (k, v, unit, d, chg, chgClass) => el('div', { class: 'tile' }, el('div', { class: 'k' }, k),
       el('div', { class: 'v' }, v, unit ? el('small', {}, ' ' + unit) : null),
@@ -305,7 +309,13 @@
       tile(g10 ? `G-sec ${g10.maturity_year}` : 'G-sec yield', g10 ? pct(g10.yield, 2) : '–', '', g10 ? `${g10.name} · ${cur.gsec_date ? fmtDay(cur.gsec_date) : ''}` : ''),
       tile('91-day T-bill', cur.tbill_91 != null ? pct(cur.tbill_91, 2) : '–', '', 'Cut-off, last auction'),
       tile('Rupee', fxL ? num(fxL[1], 2) : '–', '₹ per $', fxL ? fmtDay(fxL[0]) : '', fxYtd != null ? `${signed(fxYtd, 1, '%')} YTD (+ = weaker ₹)` : null, fxYtd > 0 ? 'down' : 'up'),
-      tile('Nifty 50', cur.nifty != null ? grouped(cur.nifty, 0) : '–', '', cur.equity_date ? fmtDay(cur.equity_date) : ''));
+      tile('Nifty 50', cur.nifty != null ? grouped(cur.nifty, 0) : '–', '', cur.equity_date ? fmtDay(cur.equity_date) : ''),
+      tile('Forex reserves', resL ? `$${num(resL[1] / 1000, 1)}` : '–', 'bn', resL ? `Week of ${fmtDay(resL[0])}` : '', resWk != null ? `${signed(resWk / 1000, 1, '')} bn on the week` : null, resWk >= 0 ? 'up' : 'down'),
+      tile('Import cover', ext.import_cover_months != null ? num(ext.import_cover_months, 1) : '–', 'months', 'Reserves ÷ monthly imports of goods and services'),
+      tile('Current account', caL && caL.ca_pct_gdp != null ? pct(caL.ca_pct_gdp) : '–', 'of GDP', caL ? `${caL.label} · US$ ${num(caL.current_account, 1)} bn` : ''),
+      tile('Services exports', svL && svL[3] != null ? pct(svL[3]) : '–', 'y/y', svL ? `${fmtMonth(svL[0])} · US$ ${num(svL[1] / 1000, 1)} bn` : ''),
+      tile('Bank credit', bkL ? pct(bkL[1]) : '–', 'y/y', bkL ? `Fortnight to ${fmtDay(bkL[0])}` : ''),
+      tile('Bank deposits', bkL ? pct(bkL[3]) : '–', 'y/y', bkL ? `Fortnight to ${fmtDay(bkL[0])}` : ''));
     m.append(block('key', 'Key Indicators', null, tiles,
       el('p', { class: 'foot-note' }, 'Growth and inflation rates are year-on-year: Indian agencies do not publish seasonally adjusted quarter-on-quarter or month-on-month rates. Rates, yields and the rupee are from the RBI and FBIL.')));
     const st = staleNote(D, Object.keys(S));
@@ -550,8 +560,8 @@
   function renderFinancial(D) {
     const S = D.sections; const R = S.rbi || {}; const cur = R.current || {}; const m = $main();
     m.append(pageHead('Financial', 'Policy rates, government bond yields and the rupee from the Reserve Bank of India and Financial Benchmarks India (FBIL).',
-      [['Policy', 'policy'], ['Bonds', 'bonds'], ['Rupee', 'fx'], ['Markets', 'markets']]));
-    const st = staleNote(D, ['rbi']); if (st) m.append(st);
+      [['Policy', 'policy'], ['Bonds', 'bonds'], ['Rupee', 'fx'], ['Credit', 'credit'], ['Markets', 'markets']]));
+    const st = staleNote(D, ['rbi', 'banking']); if (st) m.append(st);
     const today = (D.generated_at || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
     const cpiH = (S.cpi || {}).headline || [];
     const real = (() => {
@@ -594,6 +604,16 @@
           lineChart({ series: [{ name: 'INR per USD', short: '₹/$', data: fx, color: C.blue }], dp: 2, unit: '' })),
         chartCard({ title: 'Rupees per US Dollar, Past Year', units: 'FBIL reference rate', through: fxL ? fmtDay(fxL[0]) : '', source: 'FBIL, via the RBI reference rate archive.' },
           lineChart({ series: [{ name: 'INR per USD', short: '₹/$', data: fx1y, color: C.blue }], dp: 2, unit: '' })))));
+    // credit and money
+    const B = S.banking || {}; const bk = B.banks || []; const bkL = lastOf(bk);
+    m.append(block('credit', 'Bank Credit and Money', 'Scheduled commercial banks’ business in India, fortnightly. Since December 2025 a fortnight ends on the 15th and the last day of each month. Growth from July 2024 onward is not affected by the HDFC–HDFC Bank merger of July 2023, which inflated rates in the year after it.',
+      el('div', { class: 'grid2' },
+        chartCard({ title: 'Bank Credit and Deposit Growth', units: 'Percent change from a year earlier', through: bkL ? fmtDay(bkL[0]) : '', note: 'Rates from July 2023 to June 2024 include the merger of HDFC Ltd. (a non-bank) with HDFC Bank.', source: 'RBI, Weekly Statistical Supplement.' },
+          lineChart({ series: [
+            { name: 'Non-food credit', short: 'Non-food credit', data: bk.map((r) => [r[0], r[2]]), color: C.blue },
+            { name: 'Deposits', data: bk.map((r) => [r[0], r[3]]), color: C.green }], rules: [0], xStart: '2018-01-01', labelWidth: 130 })),
+        chartCard({ title: 'Broad Money (M3) Growth', units: 'Percent change from a year earlier', through: lastOf(B.m3) ? fmtDay(lastOf(B.m3)[0]) : '', source: 'RBI, Weekly Statistical Supplement.' },
+          lineChart({ series: [{ name: 'M3', data: (B.m3 || []).map((r) => [r[0], r[1]]), color: C.purple }], rules: [0], xStart: '2018-01-01' })))));
     // markets snapshot
     m.append(block('markets', 'Markets Snapshot', null, el('div', { class: 'grid2' },
       el('div', { class: 'card' }, table({ caption: 'Rates and reserve ratios', head: ['', 'Percent'],
@@ -603,6 +623,64 @@
         rows: [['₹ per US dollar', num(cur.usdinr, 4)], ['₹ per euro', num(cur.eurinr, 4)], ['₹ per pound', num(cur.gbpinr, 4)], ['₹ per 100 yen', num(cur.jpyinr100, 4)],
           ['S&P BSE Sensex', grouped(cur.sensex, 2)], ['Nifty 50', grouped(cur.nifty, 2)]] }),
       el('div', { class: 'src' }, `Source: FBIL reference rates (${cur.fx_date ? fmtDay(cur.fx_date) : ''}); index closes as shown on the RBI website (${cur.equity_date ? fmtDay(cur.equity_date) : ''}).`)))));
+  }
+
+  function renderExternal(D) {
+    const S = D.sections; const E = S.external || {}; const m = $main();
+    m.append(pageHead('External Sector', 'India’s balance of payments, foreign exchange reserves and trade in services from RBI releases, and monthly merchandise trade from the Commerce Ministry. Balance-of-payments figures are quarterly, in US dollars; quarters are Indian fiscal quarters.',
+      [['Current account', 'ca'], ['Capital flows', 'flows'], ['Reserves', 'reserves'], ['Goods trade', 'goods'], ['Services trade', 'services']]));
+    const st = staleNote(D, ['external', 'trade']); if (st) m.append(st);
+    const bop = E.bop || []; const bL = lastOf(bop); const thr = bL ? bL.label : '';
+    const qs = (key) => bop.filter((b) => b[key] != null).map((b) => [b.quarter_end, b[key]]);
+    m.append(block('ca', 'Current Account', 'A negative balance is a deficit. Merchandise trade runs a large deficit; services exports and remittances (secondary income) offset much of it.',
+      el('div', { class: 'grid2' },
+        chartCard({ title: 'Current Account Balance', units: 'Percent of GDP', through: thr, note: 'Share of GDP as stated in each RBI release; quarters where a release gave none are left out.', source: 'RBI, Developments in India’s Balance of Payments.' },
+          lineChart({ series: [{ name: 'Current account', short: 'CA', data: qs('ca_pct_gdp'), color: C.blue }], rules: [0], dots: true })),
+        chartCard({ title: 'Current Account Components', units: 'US$ billion, net, per quarter', through: thr, source: 'RBI, Developments in India’s Balance of Payments.' },
+          lineChart({ series: [
+            { name: 'Services', data: qs('services'), color: C.green },
+            { name: 'Secondary income (remittances)', short: 'Remittances etc.', data: qs('secondary_income'), color: C.teal },
+            { name: 'Primary income', short: 'Primary income', data: qs('primary_income'), color: C.gold },
+            { name: 'Goods', data: qs('goods'), color: C.red }], rules: [0], unit: '', labelWidth: 130 })),
+        el('div', { class: 'card span2' }, table({ caption: 'Major items of the balance of payments (US$ billion, net)', head: ['', ...bop.slice(-5).map((b) => b.label + (b.status ? ` ${b.status}` : ''))],
+          rows: [['Current account', 'current_account'], ['  Goods', 'goods'], ['  Services', 'services'], ['  Primary income', 'primary_income'], ['  Secondary income', 'secondary_income'],
+            ['Current account, % of GDP', 'ca_pct_gdp'], ['Direct investment', 'fdi'], ['Portfolio investment', 'portfolio'], ['NRI deposits', 'nri_deposits'], ['ECBs to India', 'ecb'],
+            ['Reserve assets (increase −)', 'reserve_change'], ['Errors and omissions', 'errors']].map(([lab, k]) => [lab, ...bop.slice(-5).map((b) => b[k] ?? null)]), totalRowIndex: 0 }),
+          el('div', { class: 'note' }, 'P: preliminary; PR: partially revised. Each quarter shows its most recent release.'),
+          el('div', { class: 'src' }, 'Source: RBI, Developments in India’s Balance of Payments (quarterly press releases).')))));
+    m.append(block('flows', 'Capital Flows', 'Net inflows (+) and outflows (−) on the financial account. A rise in reserves is recorded as a negative entry.',
+      el('div', { class: 'grid2' },
+        chartCard({ title: 'Foreign Investment', units: 'US$ billion, net, per quarter', through: thr, note: 'RBI releases before 2023 did not break these flows out in their main table, so the series start in 2023.', source: 'RBI, Developments in India’s Balance of Payments.' },
+          lineChart({ series: [{ name: 'Direct investment', short: 'FDI', data: qs('fdi'), color: C.blue }, { name: 'Portfolio investment', short: 'Portfolio', data: qs('portfolio'), color: C.orange }], rules: [0], unit: '' })),
+        chartCard({ title: 'Debt Flows and Reserves', units: 'US$ billion, net, per quarter', through: thr, source: 'RBI, Developments in India’s Balance of Payments.' },
+          lineChart({ series: [{ name: 'NRI deposits', data: qs('nri_deposits'), color: C.purple }, { name: 'ECBs', data: qs('ecb'), color: C.gold },
+            { name: 'Reserve assets', short: 'Reserves (rise −)', data: qs('reserve_change'), color: C.gray }], rules: [0], unit: '', labelWidth: 130 })))));
+    const R = E.reserves || []; const rL = lastOf(R);
+    m.append(block('reserves', 'Foreign Exchange Reserves', E.import_cover_months != null ? `Reserves cover about ${num(E.import_cover_months, 1)} months of imports of goods and services (imports averaged over ${E.import_cover_basis}).` : null,
+      el('div', { class: 'grid2' },
+        chartCard({ title: 'Foreign Exchange Reserves', units: 'US$ billion, end of week', through: rL ? fmtDay(rL[0]) : '', source: 'RBI, Weekly Statistical Supplement.' },
+          lineChart({ series: [{ name: 'Total', data: R.map((r) => [r[0], r[1] != null ? r[1] / 1000 : null]), color: C.navy },
+            { name: 'Foreign currency assets', short: 'FCA', data: R.map((r) => [r[0], r[2] != null ? r[2] / 1000 : null]), color: C.blue },
+            { name: 'Gold', data: R.map((r) => [r[0], r[3] != null ? r[3] / 1000 : null]), color: C.gold }], unit: '', labelWidth: 100 })),
+        chartCard({ title: 'Reserves, Past Year', units: 'US$ billion, end of week', through: rL ? fmtDay(rL[0]) : '', note: 'Week-to-week changes mix intervention, valuation (gold and non-dollar currencies) and other flows.', source: 'RBI, Weekly Statistical Supplement.' },
+          lineChart({ series: [{ name: 'Total', data: R.filter((r) => rL && r[0] >= `${+rL[0].slice(0, 4) - 1}${rL[0].slice(4)}`).map((r) => [r[0], r[1] / 1000]), color: C.navy }], unit: '', dots: true })))));
+    const T = (S.trade || {}).monthly || []; const tL = lastOf(T);
+    m.append(block('goods', 'Merchandise Trade', 'Monthly exports and imports of goods from the Commerce Ministry’s Export Import Data Bank. The data bank loads a month several weeks after the ministry’s first (“quick”) estimate, so it lags the headline release.',
+      el('div', { class: 'grid2' },
+        chartCard({ title: 'Merchandise Exports and Imports', units: 'US$ billion per month', through: tL ? fmtMonth(tL[0]) : '', source: 'Ministry of Commerce and Industry, Export Import Data Bank.' },
+          lineChart({ series: [{ name: 'Imports', data: T.map((r) => [r[0], r[2] != null ? r[2] / 1000 : null]), color: C.orange },
+            { name: 'Exports', data: T.map((r) => [r[0], r[1] != null ? r[1] / 1000 : null]), color: C.blue }], unit: '' })),
+        chartCard({ title: 'Merchandise Trade Balance', units: 'US$ billion per month', through: tL ? fmtMonth(tL[0]) : '', source: 'Ministry of Commerce and Industry; india-macro calculation.' },
+          lineChart({ series: [{ name: 'Trade balance', short: 'Balance', data: T.map((r) => [r[0], r[3] != null ? r[3] / 1000 : null]), color: C.red }], rules: [0], unit: '' })),
+        chartCard({ title: 'Merchandise Trade Growth', units: 'Percent change from a year earlier', through: tL ? fmtMonth(tL[0]) : '', note: 'Single months swing with oil and gold prices and shipment timing.', source: 'Ministry of Commerce and Industry; india-macro calculation.' },
+          lineChart({ series: [{ name: 'Exports', data: T.map((r) => [r[0], r[4]]), color: C.blue }, { name: 'Imports', data: T.map((r) => [r[0], r[5]]), color: C.orange }], rules: [0], xStart: '2022-01' })))));
+    const sv = E.services || []; const sL = lastOf(sv);
+    m.append(block('services', 'Trade in Services', 'Monthly estimates; the RBI revises them when quarterly balance-of-payments data come out.',
+      el('div', { class: 'grid2' },
+        chartCard({ title: 'Services Exports and Imports', units: 'US$ billion per month', through: sL ? fmtMonth(sL[0]) : '', source: 'RBI, Monthly Data on India’s International Trade in Services.' },
+          lineChart({ series: [{ name: 'Exports', data: sv.map((r) => [r[0], r[1] / 1000]), color: C.blue }, { name: 'Imports', data: sv.map((r) => [r[0], r[2] / 1000]), color: C.orange }], unit: '' })),
+        chartCard({ title: 'Services Export Growth', units: 'Percent change from a year earlier', through: sL ? fmtMonth(sL[0]) : '', source: 'RBI; india-macro calculation from monthly values.' },
+          lineChart({ series: [{ name: 'Exports', data: sv.map((r) => [r[0], r[3]]), color: C.blue }, { name: 'Imports', data: sv.map((r) => [r[0], r[4]]), color: C.orange }], rules: [0] })))));
   }
 
   function renderActivity(D) {
@@ -641,7 +719,7 @@
     const m = $main();
     m.append(pageHead('Sources and Methods', 'Every number on this site comes from an Indian official source and is refreshed automatically every day.'));
     const st = D.status || {};
-    const label = { gdp: 'National accounts (GDP)', cpi: 'Consumer Price Index', wpi: 'Wholesale Price Index', iip: 'Index of Industrial Production', plfs: 'Periodic Labour Force Survey', rbi: 'RBI rates, yields and the rupee' };
+    const label = { gdp: 'National accounts (GDP)', cpi: 'Consumer Price Index', wpi: 'Wholesale Price Index', iip: 'Index of Industrial Production', plfs: 'Periodic Labour Force Survey', rbi: 'RBI rates, yields and the rupee', external: 'Balance of payments, reserves, services trade (RBI releases)', banking: 'Bank credit, deposits and money (RBI releases)', trade: 'Merchandise trade (Commerce Ministry data bank)' };
     m.append(block('status', 'Refresh Status', null, el('div', { class: 'card' }, table({ head: ['Dataset', 'Status', 'Last successful refresh (UTC)'],
       rows: Object.keys(label).map((k) => [label[k], st[k] ? (st[k].ok ? 'OK' : 'Stale — source unreachable at last attempt') : '–', st[k] && st[k].updated ? st[k].updated.replace('T', ' ').slice(0, 16) : '–']) }))));
     const prose = el('div', { class: 'prose', html: `
@@ -653,6 +731,10 @@
         <li><b>Rupee</b>: FBIL reference rates from the RBI <a href="https://www.rbi.org.in/scripts/ReferenceRateArchive.aspx">reference rate archive</a>.</li>
         <li><b>Policy repo rate history</b>: compiled from RBI and MPC policy resolutions (2014 onward) and extended automatically when the rate on the RBI website changes.</li>
         <li><b>Sensex and Nifty</b>: index closes as displayed on the RBI website.</li>
+        <li><b>Foreign exchange reserves, bank credit and deposits, broad money (M3)</b>: the RBI's weekly press release "Bulletin Weekly Statistical Supplement – Extract", read every week; history rebuilt from the RBI press-release archive.</li>
+        <li><b>Balance of payments</b>: the RBI's quarterly press release "Developments in India's Balance of Payments" (Table 1, major items). Each quarter keeps the numbers from its most recent release, so revisions are picked up.</li>
+        <li><b>Services trade</b>: the RBI's monthly press release on India's international trade in services.</li>
+        <li><b>Merchandise trade</b>: the Ministry of Commerce and Industry's Export Import Data Bank (<a href="https://tradestat.commerce.gov.in">tradestat.commerce.gov.in</a>), monthly totals in US dollars.</li>
       </ul>
       <h3>How to read the numbers</h3>
       <ul>
@@ -660,10 +742,10 @@
         <li><b>Base-year changes in 2026.</b> CPI moved to base 2024=100 (February 2026), GDP to 2022-23 (February 2026), IIP to 2022-23 (May 2026) and WPI to 2022-23 (June 2026). For CPI, MoSPI publishes an all-India back series from 2013, used here. For GDP, IIP and WPI, the new series is not yet linked back, so charts show the discontinued old-base series in gray for history. The two are not spliced.</li>
         <li><b>Fiscal quarters.</b> GDP quarters follow India's April–March fiscal year: Q1 FY27 is April–June 2026.</li>
         <li><b>PLFS.</b> Rates use current weekly status, ages 15 and above unless noted. Monthly estimates exist from April 2025; months not in MoSPI's database are shown as gaps.</li>
-        <li><b>Calculations by india-macro</b> are limited to: real growth of GDP expenditure components and their shares of nominal GDP (from MoSPI levels); the implicit GDP deflator; year-on-year CPI and WPI rates where the official rate is not published (back series); quarterly averages of CPI; and the ex post real repo rate (repo rate minus year-on-year CPI inflation).</li>
+        <li><b>Calculations by india-macro</b> are limited to: real growth of GDP expenditure components and their shares of nominal GDP (from MoSPI levels); the implicit GDP deflator; year-on-year CPI and WPI rates where the official rate is not published (back series); quarterly averages of CPI; the ex post real repo rate (repo rate minus year-on-year CPI inflation); year-on-year growth of non-food credit (from the RBI's outstanding and year-on-year change); year-on-year growth of monthly trade; and import cover (reserves divided by average monthly imports of goods and services over the last four quarters of the balance of payments).</li>
       </ul>
       <h3>Not yet covered</h3>
-      <p>Central government finances (Controller General of Accounts), merchandise and services trade (Ministry of Commerce, RBI), the balance of payments, foreign exchange reserves, bank credit, GST collections and the Index of Eight Core Industries are not yet included. Each needs its own fetcher for its publisher's website, which has not yet been written and tested; they are candidates for later additions.</p>
+      <p><b>Central government finances</b> (the Controller General of Accounts' monthly accounts) and <b>GST collections</b> are not included. The CGA website and the GST portal could not be reached from the cloud servers that run this site's daily update, and the RBI's Database on Indian Economy (DBIE), which carries the monthly fiscal deficit, offers automated access only through a registered API subscription. The Index of Eight Core Industries is also not yet included.</p>
       <h3>Code and data</h3>
       <p>The site and the data pipeline live in the <a href="https://github.com/saurabhroy/india-macro">india-macro repository</a>. The compiled data are in <code>data/dashboard.json</code>; collected daily RBI snapshots are in <code>data/history/</code>.</p>` });
     m.append(block('methods', 'Methods', null, prose));
@@ -672,7 +754,7 @@
   }
 
   /* ------------------------------------------------------------------ boot */
-  const RENDER = { home: renderHome, gdp: renderGDP, labour: renderLabour, inflation: renderInflation, financial: renderFinancial, activity: renderActivity, sources: renderSources };
+  const RENDER = { home: renderHome, external: renderExternal, gdp: renderGDP, labour: renderLabour, inflation: renderInflation, financial: renderFinancial, activity: renderActivity, sources: renderSources };
 
   async function main() {
     const m = $main();

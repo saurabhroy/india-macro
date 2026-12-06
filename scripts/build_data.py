@@ -17,6 +17,8 @@ from datetime import date, datetime, timezone
 sys.path.insert(0, os.path.dirname(__file__))
 import mospi  # noqa: E402
 import rbi  # noqa: E402
+import rbi_history  # noqa: E402
+import tradestat  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
@@ -342,10 +344,99 @@ def build_rbi():
     return out
 
 
+# ----------------------------------------------------------------------------- RBI statistical releases
+
+def _rows(name, numeric_skip=("date", "quarter_end", "label", "status", "release_date", "month")):
+    out = []
+    for k, r in sorted(rbi_history.load(name).items()):
+        out.append({c: (v if c in numeric_skip else f(v)) for c, v in r.items() if v not in ("", None)})
+    return out
+
+
+def build_external():
+    """Balance of payments, reserves and services trade from RBI press releases (history kept in CSVs)."""
+    out = {"source": "Reserve Bank of India press releases (Weekly Statistical Supplement; quarterly balance of "
+                     "payments; monthly services trade)"}
+    new = rbi_history.update(rbi_history.recent_months(back=1), log=print)
+    out["new_releases_read"] = new
+    res = _rows("fx_reserves")
+    out["reserves"] = [[r["date"], r.get("total_usd_mn"), r.get("fca_usd_mn"), r.get("gold_usd_mn"),
+                        r.get("sdr_usd_mn"), r.get("imf_usd_mn")] for r in res]
+    bop = _rows("bop_quarterly")
+    out["bop"] = bop
+    svc = _rows("services_trade")
+    svc_series = [(r["month"], r.get("exports_usd_mn"), r.get("imports_usd_mn")) for r in svc]
+    idx = {m: (e, i) for m, e, i in svc_series}
+    rows = []
+    for m, e, i in svc_series:
+        y, mo = int(m[:4]), int(m[5:7])
+        prev = idx.get(f"{y - 1:04d}-{mo:02d}")
+        rows.append([m, e, i, round((e / prev[0] - 1) * 100, 2) if prev and prev[0] else None,
+                     round((i / prev[1] - 1) * 100, 2) if prev and prev[1] else None])
+    out["services"] = rows
+    # Import cover: reserves over average monthly imports of goods and services in the last four quarters
+    q = [b for b in bop if b.get("goods_imports") is not None and b.get("services_imports") is not None]
+    if res and len(q) >= 4:
+        last4 = q[-4:]
+        monthly = sum(b["goods_imports"] + b["services_imports"] for b in last4) / 12 * 1000  # US$ mn
+        out["import_cover_months"] = round(res[-1]["total_usd_mn"] / monthly, 1)
+        out["import_cover_basis"] = f"{last4[0]['label']}–{last4[-1]['label']}"
+    if not res:
+        raise RuntimeError("no reserves history available")
+    return out
+
+
+def build_banking():
+    """Scheduled commercial banks' credit and deposits, and broad money, from the RBI's weekly supplement."""
+    out = {"source": "Reserve Bank of India, Weekly Statistical Supplement (scheduled commercial banks; money stock)"}
+    bb = _rows("bank_business")
+    out["banks"] = [[r["date"], r.get("credit_yoy"), r.get("nonfood_yoy"), r.get("deposits_yoy"),
+                     r.get("credit_cr"), r.get("deposits_cr")] for r in bb]
+    m3 = _rows("money_m3")
+    dates = [r["date"] for r in m3]
+
+    def spurious(d):
+        # Before the December 2025 change, fortnights ended on alternate Fridays. A 'March 31'
+        # point squeezed between two of them comes from the table's financial-year-start column.
+        if not d.endswith("-03-31") or d >= "2025-12-15":
+            return False
+        dd = date.fromisoformat(d)
+        return any(o != d and abs((date.fromisoformat(o) - dd).days) <= 7 for o in dates)
+    out["m3"] = [[r["date"], r.get("m3_yoy"), r.get("m3_cr")] for r in m3 if not spurious(r["date"])]
+    if not bb:
+        raise RuntimeError("no bank history available")
+    return out
+
+
+def build_trade():
+    """Monthly merchandise exports and imports (US$ million) from the Commerce Ministry's data bank."""
+    out = {"source": "Ministry of Commerce and Industry, Export Import Data Bank (tradestat.commerce.gov.in)"}
+    tradestat.update(tradestat.months_back(4), log=print)  # recent months, to pick up revisions
+    rows = tradestat.load()
+    series = []
+    for mth in sorted(rows):
+        r = rows[mth]
+        ex, im = f(r.get("exports_usd_mn")), f(r.get("imports_usd_mn"))
+        if ex is None and im is None:
+            continue
+        y, mo = int(mth[:4]), int(mth[5:7])
+        prev = rows.get(f"{y - 1:04d}-{mo:02d}", {})
+        pe, pi = f(prev.get("exports_usd_mn")), f(prev.get("imports_usd_mn"))
+        series.append([mth, ex, im, round(ex - im, 1) if ex is not None and im is not None else None,
+                       round((ex / pe - 1) * 100, 2) if ex and pe else None,
+                       round((im / pi - 1) * 100, 2) if im and pi else None,
+                       r.get("exports_status") or ""])
+    if not series:
+        raise RuntimeError("no merchandise trade history available")
+    out["monthly"] = series
+    return out
+
+
 # ----------------------------------------------------------------------------- main
 
 BUILDERS = {"gdp": build_gdp, "cpi": build_cpi, "wpi": build_wpi, "iip": build_iip,
-            "plfs": build_plfs, "rbi": build_rbi}
+            "plfs": build_plfs, "rbi": build_rbi, "external": build_external, "banking": build_banking,
+            "trade": build_trade}
 
 
 def main(only=None):
