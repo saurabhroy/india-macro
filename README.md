@@ -1,39 +1,38 @@
 # india-macro
 
-A running read on the Indian economy: growth, jobs, inflation and financial conditions from Indian official statistics, in one set of charts updated every day.
+Markets and the economy for India and the United States, one page each, refreshed once a day.
 
-Live site: https://saurabhroy.github.io/india-macro/
+Live site: https://saurabhroy.github.io/india-macro/ (India) and https://saurabhroy.github.io/india-macro/usa/ (United States)
 
 ## Pages
 
-| Page | What it shows | Source |
+Each country is a single long page with a sticky section bar, markets first.
+
+| Page | Sections | Sources |
 |---|---|---|
-| Home | Key indicators, four summary questions, headline charts | all below |
-| GDP | Real and nominal growth, demand components, GVA by sector, GDP deflator | MoSPI National Accounts (base 2022-23; 2011-12 for history) |
-| Labour | Monthly unemployment, participation and employment; quarterly urban unemployment since 2018 | MoSPI PLFS |
-| Inflation | CPI headline, rural/urban, divisions; WPI by major group | MoSPI CPI (base 2024), DPIIT WPI (base 2022-23) |
-| Financial | Repo rate, real policy rate, G-sec yield curve, rupee, bank credit and money, market snapshot | RBI, FBIL |
-| External | Balance of payments, capital flows, forex reserves, merchandise and services trade | RBI press releases; Commerce Ministry data bank |
-| Activity | Industrial production by sector and use | MoSPI IIP (base 2022-23) |
-| Sources | Refresh status, methods, data checks | — |
+| India (`/`) | At a glance · Markets (equities, sectors, India VIX, rupee, G-secs and T-bills, spreads, commodities) · Rates & policy (repo, real rate, G-sec curve, India–US 10-year spread) · Growth · Inflation · Labour · Activity · External · Credit & money · Sources | MoSPI, RBI, DPIIT, Commerce Ministry; NSE/BSE indices, FX and futures via Yahoo Finance; OECD via FRED |
+| United States (`/usa/`) | At a glance · Markets (Treasuries, TIPS and breakevens, credit spreads, VIX, equities, dollar, commodities) · Fed (target, effective rate, fed funds futures path) · Growth · Labor · Inflation · Activity · Budget · Sources | BEA, BLS, Census, Fed, Treasury via FRED; Treasury par yield curve; Yahoo Finance |
+
+The old section URLs (`gdp/`, `labour/`, `inflation/`, `financial/`, `external/`, `activity/`, `sources/`) redirect to the matching section of the India page.
 
 ## How it works
 
-* `scripts/build_data.py` pulls everything and writes `data/dashboard.json`.
-  * `scripts/mospi.py` reads MoSPI's open API (`api.mospi.gov.in`, the backend of eSankhyiki). No key needed.
-  * `scripts/rbi.py` reads the "Current Rates" panel on the RBI home page and the RBI reference-rate archive.
-  * `scripts/rbi_pr.py` and `scripts/rbi_history.py` read RBI statistical press releases (weekly supplement, quarterly BoP, monthly services trade) and keep their history in `data/history/*.csv`. Backfill once with `python scripts/rbi_history.py 2017-01`.
-  * `scripts/tradestat.py` reads monthly merchandise exports and imports from the Commerce Ministry's Export Import Data Bank into `data/history/merch_trade.csv`.
-* Each section is fetched on its own. If a source is down, that section keeps its last good values and is flagged on the Sources page.
-* The RBI only shows today's yields, so `data/history/rbi_daily.csv` builds up a daily history over time. `data/history/repo_rate.csv` holds the policy repo rate history (seeded from MPC decisions, extended automatically when the rate changes).
-* `.github/workflows/update-data.yml` runs the build twice a day and commits any changes. GitHub Pages serves the static site from the repository root.
-* The front end is plain HTML + JavaScript (`assets/app.js`) with Observable Plot and d3 vendored in `assets/vendor/`. No build step.
+Three builders, run once a day by `.github/workflows/update-data.yml` at 00:35 UTC (06:05 IST), after the US close and before the Indian open:
+
+1. `scripts/build_data.py` → `data/dashboard.json`: Indian official statistics (MoSPI API, RBI website and press releases, Commerce Ministry). Also records the day's RBI G-sec yields and T-bill cut-offs in `data/history/rbi_daily.csv`.
+2. `scripts/build_markets.py` → `data/markets.json`: daily market series for both pages, with 1-day, 1-week, 1-month, year-to-date and 12-month changes computed in one place (percent for prices, basis points for yields and spreads, points for volatility). Also the US Treasury curve snapshots, the India G-sec curve, and the fed funds futures strip.
+3. `scripts/build_usa.py` → `data/usa.json`: US macro series from FRED, with growth rates computed from levels by matching dates (so a month that was never published, such as October 2025, leaves a gap rather than a wrong comparison). The raw series are kept in `data/history/usa_fred.json` as a fallback.
+
+`scripts/sources_web.py` holds the small fetchers (Yahoo Finance chart endpoint, FRED `fredgraph.csv`, Treasury par-yield CSV). Every source is fetched on its own; if one fails, the last good copy is kept and flagged on the page. No API keys are needed.
+
+The front end is plain HTML + JavaScript with Observable Plot and d3 vendored in `assets/vendor/`: `assets/core.js` (shared charts, tables, header), `assets/india.js` and `assets/usa.js`. No build step.
 
 ## Run locally
 
 ```
-python scripts/build_data.py           # all sections (about 8 minutes)
-python scripts/build_data.py cpi rbi   # just some sections
+python scripts/build_data.py           # India official statistics (about 8 minutes)
+python scripts/build_markets.py        # markets, both countries (about 1 minute)
+python scripts/build_usa.py            # US macro (about 2 minutes)
 python -m http.server 8000             # then open http://localhost:8000
 ```
 
